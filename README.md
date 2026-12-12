@@ -1,71 +1,43 @@
-# Loan Underwriting RAG Assistant
+# Loan Underwriting Policy RAG Assistant
 
-This project is a loan underwriting assistant built with Python and Streamlit. It helps answer questions about loan approval rules, credit eligibility, risk review, and disbursement policies.
+Independent portfolio project using synthetic data and illustrative loan underwriting policies. This branch introduces a production-oriented RAG foundation; it is not a live enterprise deployment.
 
-The project uses local text documents as the knowledge base and retrieves the most relevant policy section using TF-IDF vector search. It also includes a loan application lookup and a small KPI dashboard for underwriting analysis.
+## Architecture
 
-## Why I built this
+Streamlit → cached paragraph-level TF-IDF index → top-4 nonzero matches → optional OpenAI chat completion → validated source IDs or explicit abstention. Without an API key, or after a provider failure, the app returns labeled policy excerpts rather than pretending to generate an AI answer.
 
-I wanted to create a project close to a real business analyst workflow in a loan processing environment. The goal was to connect policy rules with application data and make it easier to understand why a loan is approved, rejected, or sent for manual review.
+Application lookup, KPI and Plotly dashboards remain available. The generator produces 250,000 synthetic applications with rule-generated approval labels, not observed defaults. This is decision support, not automated underwriting.
 
-## Features
+## Run locally
 
-- Ask questions about loan underwriting policies
-- Retrieve relevant policy context from local documents
-- Search a loan application by application ID
-- Explain approval, rejection, or manual review decisions
-- View approval, rejection, and manual review rates
-- Analyze risk category and loan lifecycle stage distribution
-- Work with 250,000 synthetic loan application records
+Python 3.10+ recommended.
 
-## Tech Stack
-
-- Python
-- Streamlit
-- Pandas
-- Scikit-learn
-- TF-IDF Vector Search
-- Cosine Similarity
-- Plotly
-
-## Project Structure
-
-loan-underwriting-rag-assistant/
-├── data/
-├── docs/
-├── src/
-├── app.py
-├── requirements.txt
-└── README.md
-
-## How to Run
-
-Create and activate a virtual environment:
-
+```bash
 python -m venv .venv
-
-.venv\Scripts\Activate.ps1
-
-Install dependencies:
-
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-
-Generate the loan data:
-
-python src\generate_loan_data.py
-
-Run the app:
-
 streamlit run app.py
+```
 
-## Sample Questions
+Optional: copy .env.example to .env and configure your own OPENAI_API_KEY and OPENAI_MODEL. Never commit secrets. API calls may incur charges; only use synthetic, non-sensitive questions. Without a key, the app remains usable in retrieval-only mode.
 
-- What is the minimum credit score for approval?
-- Can an applicant with DTI above 50 percent be approved?
-- Can rejected applications move to disbursement?
-- Which applications require manual underwriting review?
-- What documents are required before disbursement?
+## Tests
 
-## Notes
+```bash
+python -m unittest discover -s tests -v
+````
 
-This project uses synthetic data only. It does not contain real customer or financial data.
+Tests cover cache reuse, retrieval, no-key fallback, provider failures, invalid citations, abstention, and blank input. Tests mock the model provider; a live integration test and measured evaluation are still needed.
+
+## Sample question
+
+minimum credit score?
+
+## Limitations and next milestones
+
+- Three small policy files; lexical retrieval is a baseline, not dense semantic or hybrid search.
+- Similarity is not confidence. Source-ID validation prevents fabricated IDs, but does not establish factual entailment. Human review is required for consequential decisions.
+- The index is cached per process; restart the app after editing policy files.
+- Next: semantic embeddings, persistent vector store, hybrid retrieval and reranking, structured-data tool calling, FastAPI, authentication, evaluation, Docker, CI/CD, monitoring and cloud deployment.
+- No production users, measured performance, compliance certification or employer affiliation is claimed.

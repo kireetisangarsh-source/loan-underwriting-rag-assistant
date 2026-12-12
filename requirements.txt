@@ -2,3 +2,5 @@ pandas
 streamlit
 scikit-learn
 plotly
+openai>=1.55,<3
+python-dotenv
