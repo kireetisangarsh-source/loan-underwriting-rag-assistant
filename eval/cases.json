@@ -1,0 +1,14 @@
+[
+  {
+    "question": "What happens with a credit score below 600?",
+    "source": "underwriting_policy.txt"
+  },
+  {
+    "question": "How is a debt-to-income ratio above 50 percent treated?",
+    "source": "underwriting_policy.txt"
+  },
+  {
+    "question": "What factors must be reviewed for an application?",
+    "source": "underwriting_policy.txt"
+  }
+]

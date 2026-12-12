@@ -34,6 +34,7 @@ tab1, tab2, tab3, tab4 = st.tabs(
 with tab1:
     st.subheader("Ask a Loan Underwriting Policy Question")
 
+    st.caption("Synthetic data only. Do not enter real patient or customer information.")
     question = st.text_input(
         "Example: Can an applicant with DTI above 50 percent be approved?"
     )
@@ -45,10 +46,12 @@ with tab1:
             st.subheader("Policy Response")
             st.caption(f"Mode: {result.mode}")
             st.write(result.text)
+            if result.mode != "llm":
+                st.info("No generated answer was returned. Review the status above.")
 
-            st.subheader("Retrieval Similarity")
+            st.subheader("Retrieval Rank Score")
             st.write(f"{result.retrieval_score:.3f}")
-            st.caption("Lexical similarity, not probability of answer correctness.")
+            st.caption("Rank fusion score, not probability of answer correctness.")
 
             st.subheader("Sources Used")
             for source in result.sources:
@@ -79,7 +82,7 @@ with tab2:
 
                 if application["approval_status"] == "Approved":
                     st.write(
-                        "This application is approved because the applicant meets the policy criteria for credit score, income, debt-to-income ratio, and employment status."
+                        "This synthetic application has a recorded Approved status. Review applicable policy and underlying fields before drawing conclusions."
                     )
                 elif application["approval_status"] == "Rejected":
                     st.write(
