@@ -1,56 +1,17 @@
-# loan underwriting AI copilot — production-oriented portfolio
+# Loan Underwriting RAG Assistant — foundational portfolio project
 
-Independent synthetic-data project, not an employer production deployment. The LLM generates answers from retrieved policy evidence and allowlisted record lookups. Documents are grounding, not prewritten replies. No key or a failed model call results in an explicit status, not a document dump.
+Independent demonstration using synthetic loan records and illustrative policies. Not an employer deployment or automated lending decision system.
 
 ## Architecture
 
-Streamlit or authenticated FastAPI → record-ID routing → paragraph-level TF-IDF and OpenAI embeddings → reciprocal rank fusion → grounded OpenAI JSON generation → citation ID validation → answer or abstention. Embeddings persist in a local SQLite cache keyed by model and content. This small-corpus implementation uses exact cosine scoring, not pgvector, ANN or a cross-encoder.
+Streamlit → paragraph chunks → OpenAI embeddings → cosine similarity (top 3) → OpenAI chat completion → source ID validation. Application lookup and KPI dashboards are separate from policy Q&A. No hybrid retrieval, query caching, agent orchestration, FastAPI or Docker infrastructure in this version.
 
-## Local setup (Python 3.11)
+## Run locally
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-Copy-Item .env.example .env
-```
+Use Python 3.11, install requirements with `pip install -r requirements.txt`, copy .env.example to .env, and configure OPENAI_API_KEY privately. Run `streamlit run app.py`. Never commit keys. Use synthetic data only. API requests incur charges. Do not host publicly without appropriate access controls.
 
-Edit .env locally with your own OPENAI_API_KEY and a random APP_API_TOKEN (generate with python -c "import secrets; print(secrets.token_urlsafe(32))"). Never commit the file. Use synthetic questions only. API requests incur provider charges.
+## Tests
 
-```powershell
-streamlit run app.py
-# or start API in another terminal
-python -m uvicorn src.api:app --host 127.0.0.1 --port 8000
-```
+Run `python -m unittest discover -s tests -v`. CI tests mock provider calls. The optional manual Live LLM smoke test uses the repository OPENAI_API_KEY secret to check real embeddings and generation. Source ID validation is not proof of answer accuracy. Human review is required for decisions.
 
-Sample: What is the minimum credit score for approval? Or ask why LN0001000 has its recorded status. UI is local only; API requires bearer token. For Docker, run docker compose up --build and open http://localhost:8501 (API: http://localhost:8000). Existing record lookup and dashboards are preserved.
-
-## Tests and evaluation
-
-```bash
-python -m unittest discover -s tests -v
-python -m eval.run
-python -m eval.run --hybrid
-```
-
-Three-question smoke test measures document hit@4 and retrieval latency, not answer quality. Hybrid mode can fall back to lexical if embeddings fail. Tests mock external model calls. No results or performance claims are published until measured.
-
-## Deployment checklist
-
-- Keep private until TLS, individual user authentication, rate limiting, privacy checks, load tests and external monitoring are configured.
-- Use a managed secret store, restrict egress, set provider budgets, use synthetic data only.
-- Health checks process; readiness checks config/index, not live model availability. API logs request IDs, modes and latency without questions.
-- Source-ID validation does not prove entailment. Human review is required; do not make automated claims or lending decisions.
-- Next: larger labeled evaluation dataset, answer-faithfulness tests, token usage tracking, distributed tracing, pgvector if corpus grows, orchestration and cloud deployment. No real users or compliance certification claimed.
-
-## Staging and hosted demo
-
-CI builds and starts both containers and checks HTTP health, authentication and missing-credential handling without calling a paid model. These containers are temporary CI staging services, not a persistent deployment.
-
-To run a real model integration check, set the repository Actions secret OPENAI_API_KEY, then run the **Live LLM smoke test** workflow manually. It makes paid API calls on synthetic policy text. Never paste secrets into issues, commits or logs.
-
-For a private hosted Streamlit demo, deploy app.py from main after merge. Configure OPENAI_API_KEY, REQUIRE_UI_PASSWORD=1 and a strong UI_DEMO_PASSWORD as secret environment settings; use host-level private access in addition to the basic demo password. Never expose the unauthenticated local UI publicly. Keep the API private unless TLS, rate limits, and stronger authentication are configured. This is a synthetic-data portfolio demonstration, not a regulated enterprise production service.
-
-## Performance profiling
-
-The manual Live LLM smoke test now performs two sequential requests: cold query cache and warm query cache. It reports lexical retrieval, document vector loading, query embedding, vector scoring, rank fusion, record lookup, LLM call, validation and total latency in milliseconds. It fails if semantic retrieval silently falls back. Query embeddings are cached in process (128 entries, model and credential scoped); no generated answers are cached, and record lookups remain fresh. Use synthetic questions only. The cache-hit indicator is intended for sequential tests; concurrent activity can affect its measurement. Two requests are not a P95 benchmark. Previous smoke timings included a redundant embedding probe and are not directly comparable.
+Advanced implementations remain available in Git history; this version intentionally emphasizes foundational RAG and loan analytics.

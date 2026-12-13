@@ -1,30 +1,16 @@
-"""Hybrid RAG with LLM-generated grounded responses."""
+"""Foundational semantic RAG for synthetic loan policy questions."""
 import json
 import logging
 import os
 import re
-import time
-from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
-
-from sklearn.feature_extraction.text import TfidfVectorizer
-from src.hybrid import semantic_scores, fuse
-from src.record_tools import record_evidence
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-POLICY_FILES = ["underwriting_policy.txt","credit_eligibility_rules.txt","disbursement_policy.txt"]
+POLICY_FILES = ["underwriting_policy.txt", "credit_eligibility_rules.txt", "disbursement_policy.txt"]
 LOG = logging.getLogger(__name__)
 MAX_QUESTION = 2000
-_TIMINGS = ContextVar('rag_timings', default=None)
-
-
-def _mark(name, start):
-    metrics = _TIMINGS.get()
-    if metrics is not None:
-        metrics[name] = round((time.perf_counter()-start)*1000, 2)
-
 
 @dataclass(frozen=True)
 class Chunk:
@@ -51,33 +37,20 @@ def load_documents():
     return tuple(chunks)
 
 
-@lru_cache(maxsize=1)
-def build_index():
+
+def retrieve(question, top_k=3):
+    from openai import OpenAI
     chunks = load_documents()
-    vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
-    matrix = vectorizer.fit_transform([chunk.content for chunk in chunks])
-    return chunks, vectorizer, matrix
-
-
-def retrieve(question, top_k=4):
-    start = time.perf_counter()
-    chunks, vectorizer, matrix = build_index()
-    query = vectorizer.transform([question])
-    # TF-IDF vectors are L2-normalized, so dot product equals cosine similarity.
-    scores = (matrix @ query.T).toarray().ravel()
-    _mark('lexical_ms', start)
-    semantic = None
-    if os.getenv("OPENAI_API_KEY") and os.getenv("ENABLE_SEMANTIC", "1") == "1":
-        try:
-            semantic = semantic_scores(question, chunks, _TIMINGS.get())
-            if _TIMINGS.get() is not None:
-                _TIMINGS.get()['semantic_ok'] = True
-        except Exception:
-            LOG.warning("Embedding retrieval unavailable; using lexical retrieval.")
-    start = time.perf_counter()
-    result = [(chunks[i], float(score)) for i, score in fuse(scores, semantic, top_k)]
-    _mark('rank_fusion_ms', start)
-    return result
+    client = OpenAI(timeout=20.0, max_retries=1)
+    model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+    response = client.embeddings.create(model=model, input=[c.content for c in chunks] + [question])
+    vectors = np.asarray([x.embedding for x in sorted(response.data, key=lambda x: x.index)], dtype=float)
+    if len(vectors) != len(chunks) + 1:
+        raise ValueError("Unexpected embedding count")
+    matrix, query = vectors[:-1], vectors[-1]
+    scores = (matrix @ query) / np.maximum(np.linalg.norm(matrix, axis=1) * np.linalg.norm(query), 1e-12)
+    ranked = sorted(range(len(chunks)), key=lambda i: (-scores[i], i))
+    return [(chunks[i], float(scores[i])) for i in ranked[:top_k] if scores[i] > 0.25]
 
 
 def _validate_response(payload, allowed):
@@ -101,7 +74,6 @@ def _generate(question, chunks):
 
     client = OpenAI(timeout=20.0, max_retries=1)
     evidence = [{"id": chunk.source, "text": chunk.content} for chunk in chunks]
-    start = time.perf_counter()
     response = client.chat.completions.create(
         model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
         temperature=0,
@@ -119,12 +91,10 @@ def _generate(question, chunks):
             {"role": "user", "content": json.dumps({"question": question, "evidence": evidence})},
         ],
     )
-    _mark('llm_ms', start)
-    start = time.perf_counter()
     raw = response.choices[0].message.content
     result = _validate_response(json.loads(raw or "{}"), {chunk.source for chunk in chunks})
-    _mark('validation_ms', start)
     return result
+
 
 
 def get_rag_answer(question):
@@ -133,40 +103,14 @@ def get_rag_answer(question):
         return Answer("Enter a question of 1–2000 characters.", (), "", 0.0, "invalid")
     if not os.getenv("OPENAI_API_KEY"):
         return Answer("Configure OPENAI_API_KEY to enable LLM-generated answers.", (), "", 0.0, "not_configured")
-    start = time.perf_counter()
     try:
-        records = [Chunk(source, content) for source, content in record_evidence(question)]
-    except ValueError:
-        return Answer("Ask about one valid synthetic record at a time.", (), "", 0.0, "invalid")
-    except Exception:
-        LOG.warning("Record lookup unavailable.")
-        return Answer("Record lookup unavailable. Please retry or seek human review.", (), "", 0.0, "unavailable")
-    _mark('record_lookup_ms', start)
-    retrieval_question = re.sub(r"\b(?:CLM\d+|LN\d+)\b", "", question, flags=re.I).strip()
-    matches = retrieve(retrieval_question) if retrieval_question else []
-    if not matches and not records:
-        return Answer("No matching policy evidence found. Please seek human review.",
-                      (), "", 0.0, "abstained")
-    chunks = records + [chunk for chunk, _ in matches]
-    sources = tuple(chunk.source for chunk in chunks)
-    context = "\n\n".join(f"[{chunk.source}]\n{chunk.content}" for chunk in chunks)
-    score = matches[0][1] if matches else 0.0
-    try:
+        matches = retrieve(question)
+        if not matches:
+            return Answer("No matching policy evidence found. Please seek human review.", (), "", 0.0, "abstained")
+        chunks = [chunk for chunk, _ in matches]
+        context = "\n\n".join(f"[{chunk.source}]\n{chunk.content}" for chunk in chunks)
         answer, cited = _generate(question, chunks)
-        return Answer(answer, cited, context, score, "llm" if cited else "abstained")
+        return Answer(answer, cited, context, matches[0][1], "llm" if cited else "abstained")
     except Exception:
-        LOG.warning("Policy generation unavailable.")
-        return Answer("LLM generation unavailable. Please retry or seek human review.",
-                      (), "", score, "unavailable")
-
-
-def profile_answer(question):
-    metrics = {"semantic_ok": False}
-    token = _TIMINGS.set(metrics)
-    start = time.perf_counter()
-    try:
-        answer = get_rag_answer(question)
-        return answer, metrics
-    finally:
-        metrics["total_ms"] = round((time.perf_counter()-start)*1000, 2)
-        _TIMINGS.reset(token)
+        LOG.warning("Policy retrieval or generation unavailable.")
+        return Answer("Policy assistant unavailable. Please retry or seek human review.", (), "", 0.0, "unavailable")

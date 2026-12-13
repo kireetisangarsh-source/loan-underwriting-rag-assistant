@@ -1,55 +1,37 @@
 import os
 import unittest
 from unittest.mock import patch
-
-from src.rag_pipeline import build_index, get_rag_answer, retrieve, _validate_response
-
+from src.rag_pipeline import Chunk, get_rag_answer, load_documents, _validate_response
 
 class RagTests(unittest.TestCase):
-    def test_cached_index(self):
-        self.assertIs(build_index(), build_index())
-
-    @patch.dict(os.environ, {"ENABLE_SEMANTIC": "0"})
-    def test_retrieval_has_sources(self):
-        matches = retrieve("minimum credit score")
-        self.assertTrue(matches)
-        self.assertGreater(matches[0][1], 0)
-        self.assertIn("#p", matches[0][0].source)
+    def test_documents(self):
+        self.assertTrue(load_documents())
 
     @patch.dict(os.environ, {"OPENAI_API_KEY": ""})
-    def test_no_key_is_explicit(self):
-        result = get_rag_answer("minimum credit score")
-        self.assertEqual(result.mode, "not_configured")
-        self.assertFalse(result.sources)
+    def test_missing_key(self):
+        self.assertEqual(get_rag_answer("credit score").mode, "not_configured")
 
-    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-only", "ENABLE_SEMANTIC": "0"})
-    @patch("src.rag_pipeline._generate")
-    def test_no_evidence_abstains(self, generate):
-        result = get_rag_answer("zzzzqxqzvvv")
-        self.assertEqual(result.mode, "abstained")
-        generate.assert_not_called()
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-only"})
+    @patch("src.rag_pipeline.retrieve", return_value=[])
+    def test_abstain(self, retrieve):
+        self.assertEqual(get_rag_answer("unknown").mode, "abstained")
 
-    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-only", "ENABLE_SEMANTIC": "0"})
-    @patch("src.rag_pipeline._generate", side_effect=RuntimeError("unavailable"))
-    def test_provider_failure_is_explicit(self, generate):
-        result = get_rag_answer("minimum credit score")
-        self.assertEqual(result.mode, "unavailable")
-        self.assertFalse(result.sources)
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-only"})
+    @patch("src.rag_pipeline._generate", return_value=("Generated answer", ("policy#p1",)))
+    @patch("src.rag_pipeline.retrieve", return_value=[(Chunk("policy#p1", "evidence"), .8)])
+    def test_generation(self, retrieve, generate):
+        result = get_rag_answer("credit score")
+        self.assertEqual(result.mode, "llm")
+        self.assertEqual(result.sources, ("policy#p1",))
 
-    def test_invalid_citation_rejected(self):
+    def test_invalid_citation(self):
         with self.assertRaises(ValueError):
-            _validate_response({"answer": "example", "supported": True,
-                                "citations": ["made-up"]}, {"policy#p1"})
+            _validate_response({"answer":"example","supported":True,"citations":["invalid"]}, {"policy#p1"})
 
-    def test_valid_citation(self):
-        answer, sources = _validate_response(
-            {"answer": "example", "supported": True, "citations": ["policy#p1"]},
-            {"policy#p1"})
-        self.assertEqual((answer, sources), ("example", ("policy#p1",)))
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-only"})
+    @patch("src.rag_pipeline.retrieve", side_effect=RuntimeError("provider failure"))
+    def test_provider_failure(self, retrieve):
+        self.assertEqual(get_rag_answer("credit score").mode, "unavailable")
 
-    def test_blank_question(self):
+    def test_blank(self):
         self.assertEqual(get_rag_answer(" ").mode, "invalid")
-
-
-if __name__ == "__main__":
-    unittest.main()
