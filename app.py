@@ -42,7 +42,7 @@ if os.getenv("REQUIRE_UI_PASSWORD", "0") == "1":
 st.title("Loan Underwriting Policy RAG Assistant")
 
 st.write(
-    "Corporate-style loan underwriting assistant for policy questions, "
+    "Foundational loan underwriting policy assistant for policy questions, "
     "credit eligibility rules, risk scoring, approval decisions, and disbursement workflows."
 )
 
@@ -53,7 +53,7 @@ tab1, tab2, tab3, tab4 = st.tabs(
 with tab1:
     st.subheader("Ask a Loan Underwriting Policy Question")
 
-    st.caption("Synthetic data only. Do not enter real patient or customer information.")
+    st.caption("Synthetic data only. Do not enter real customer information. Use Application Lookup for record-specific questions.")
     question = st.text_input(
         "Example: Can an applicant with DTI above 50 percent be approved?"
     )
@@ -68,9 +68,9 @@ with tab1:
             if result.mode != "llm":
                 st.info("No generated answer was returned. Review the status above.")
 
-            st.subheader("Retrieval Rank Score")
+            st.subheader("Retrieval Similarity")
             st.write(f"{result.retrieval_score:.3f}")
-            st.caption("Rank fusion score, not probability of answer correctness.")
+            st.caption("Cosine similarity, not probability of answer correctness.")
 
             st.subheader("Sources Used")
             for source in result.sources:
